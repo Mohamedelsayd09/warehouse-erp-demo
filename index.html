@@ -871,7 +871,7 @@
               <input class="inp" id="suPass" type="password" dir="ltr" autocomplete="new-password" required />
               <p class="small muted" style="margin:.6rem 0 0">الحساب بيُنشأ باسم المستخدم بس — من غير إيميل. اختر اسم مستخدم بحروف إنجليزية وأرقام فقط (3–30 حرف، وممكن . أو _ أو -)، وهتدخل بيه بعد كده مع كلمة المرور.</p>
               <p class="small muted" style="margin:.35rem 0 0">الحساب الجديد يحتاج تفعيل من مدير المخازن قبل ما تقدر تستخدمه.</p>
-              <div class="hint-warn">كلمة المرور اللي هتعملها هنا هتظهر لمدير المخازن في صفحة «إدارة الوصول» عشان يقدر يساعدك لو نسيتها — فاستخدم كلمة مرور خاصة بالتطبيق ده بس، ومتستخدمش كلمة مرور حساباتك الشخصية (فيسبوك، بنك…).</div>
+              <p class="small muted" style="margin:.35rem 0 0">كلمة المرور خاصة بيك ومحدش بيقدر يشوفها — حتى مدير المخازن. لو نسيتها، المدير هيعيّن لك كلمة مرور جديدة وتدخل بيها.</p>
               <div class="err-text" id="signupErr"></div>
               <div style="height:.9rem"></div>
               <button class="btn" id="signupBtn" type="submit">إنشاء الحساب</button>
@@ -1119,7 +1119,7 @@
         <!-- users -->
         <div class="mview" id="mv-users" style="display:none">
           <h2 class="sec">إدارة الوصول</h2>
-          <p class="muted small" style="margin-top:-.4rem">من هنا بتتحكم في كل حاجة: تفعيل الحسابات الجديدة، المخازن المخصصة لكل أمين مخزن، كل خيار في التطبيق يقدر يوصل له أو لا — وكلمة المرور اللي كل أمين عملها بنفسه بتظهر لك في صفحته. اضغط على أي حساب وشوف كلمة مروره وحدد مخازنه وصلاحياته.</p>
+          <p class="muted small" style="margin-top:-.4rem">من هنا بتتحكم في كل حاجة: تفعيل الحسابات الجديدة، المخازن المخصصة لكل أمين مخزن، كل خيار في التطبيق يقدر يوصل له أو لا. اضغط على أي حساب وحدد مخازنه وصلاحياته — ولو أمين نسي كلمة مروره تقدر تعيّن له واحدة جديدة من صفحته.</p>
           <div id="pendingUsersWrap" style="display:none">
             <h3 class="sub" style="margin-top:0">طلبات تفعيل جديدة</h3>
             <p class="muted small" style="margin-top:-.3rem">حسابات جديدة مستنية تفعيلك — اضغط على أي حساب عشان تفعّله وتحدد مخازنه وصلاحياته.</p>
@@ -1145,18 +1145,8 @@
             </select>
           </div>
           <div class="card" id="udPasswordCard">
-            <h3 class="sub" style="margin-top:0">كلمة المرور</h3>
-            <p class="muted small" style="margin-top:-.3rem">الأمين بيعمل كلمة المرور بنفسه وهو بينشئ حسابه، وبتظهر لك هنا إنت بس كمدير مخازن — عشان تبقى عارف كلمة مرور كل أمين دائمًا.</p>
-            <label class="f">كلمة المرور الحالية <span id="udPassFor"></span></label>
-            <div class="row">
-              <input class="inp grow" id="udCurPass" type="password" dir="ltr" readonly value="" />
-              <button class="btn ghost sm" type="button" id="udCurPassToggle">إظهار</button>
-              <button class="btn ghost sm" type="button" id="udCurPassCopy">نسخ</button>
-            </div>
-            <p class="small muted" id="udCurPassNote" style="margin:.5rem 0 0"></p>
-            <div style="height:1rem"></div>
-            <h3 class="sub" style="margin-top:0">تعيين كلمة مرور جديدة</h3>
-            <p class="muted small" style="margin-top:-.3rem">لو الأمين نسي كلمته، عيّن له واحدة جديدة من هنا — هتتفعّل على طول وهتظهر فوق ككلمة مروره الحالية.</p>
+            <h3 class="sub" style="margin-top:0">تعيين كلمة مرور جديدة <span id="udPassFor"></span></h3>
+            <p class="muted small" style="margin-top:-.3rem">كلمة مرور الأمين الحالية مش بتتخزن ومش بتظهر لأي حد — حتى إنت كمدير مخازن. لو الأمين نسي كلمته، عيّن له واحدة جديدة من هنا: هتتفعّل على طول، وهتظهر لك مرة واحدة بس وقت التعيين عشان تبلّغه بيها.</p>
             <label class="f" for="udNewPass">كلمة مرور جديدة</label>
             <div class="row">
               <input class="inp grow" id="udNewPass" type="password" dir="ltr" autocomplete="new-password" placeholder="6 حروف على الأقل" />
@@ -1168,7 +1158,7 @@
             </div>
             <p class="small muted" style="margin:.6rem 0 0">بمجرد التعيين، الأمين هيخرج من كل الأجهزة اللي داخل منها ولازم يسجل دخول بالكلمة الجديدة.</p>
             <div class="err-text" id="udPassErr"></div>
-            <div class="hint-ok" id="udPassOk" style="display:none">تم تعيين كلمة المرور بنجاح: <span class="pass-val" dir="ltr" id="udPassOkVal"></span><br />بلّغ الأمين بكلمة المرور دي — هيدخل بيها من أول مرة، واحتفظ بيها عندك.</div>
+            <div class="hint-ok" id="udPassOk" style="display:none">تم تعيين كلمة المرور بنجاح: <span class="pass-val" dir="ltr" id="udPassOkVal"></span><br />بلّغ الأمين بكلمة المرور دي دلوقتي — هيدخل بيها من أول مرة، ومش هتظهر تاني بعد ما تقفل الصفحة دي.</div>
             <div style="height:.8rem"></div>
             <button class="btn navy" type="button" id="udPassSave">تعيين كلمة المرور</button>
           </div>
@@ -1901,7 +1891,7 @@
         user:null, profile:null,
         warehouses:[], profilesById:{},
         myWarehouseIds:[], perms:{},
-        curWh:null, editingUserId:null, udShownPass:null,
+        curWh:null, editingUserId:null,
         moveType:null, reqType:null,
         keeperItems:[], curPermitId:null, curPermit:null,
         priceTab:"workshop", wpRows:[], ppRows:[], mItems:[],
@@ -2552,14 +2542,8 @@
           .then(function(res){
             btn.disabled = false; btn.textContent = "دخول";
             if (res.error){ err.textContent = friendlyErr(res.error); err.style.display = "block"; return; }
-            var uid2 = res.data && res.data.user ? res.data.user.id : null;
-            if (uid2 && liPw){
-              // مزامنة كلمة المرور اللي المستخدم دخل بيها فعليًا عشان تفضل ظاهرة ومحدثة عند مدير المخازن بس
-              // (بتغطي الحسابات القديمة اللي اتعملت قبل تفعيل الإظهار، وأي تغيير لكلمة المرور) — أي خطأ بيتجاهل وميمنعش الدخول
-              sb.from("profiles").update({ shown_password: liPw }).eq("id", uid2).then(function(){ boot(); });
-            } else {
-              boot();
-            }
+            // كلمة المرور مش بتتخزن في أي مكان في التطبيق — الدخول بيتحقق منها عند Supabase Auth بس
+            boot();
           });
       });
 
@@ -2584,18 +2568,17 @@
           var uid = res.data && res.data.user ? res.data.user.id : null;
           toast("تم إنشاء حسابك وإرسال طلب التفعيل لمدير المخازن", "ok");
           if (uid){
-            // كلمة المرور اللي المستخدم اختارها بنفسه بتتحفظ في shown_password عشان تظهر لمدير المخازن بس (schema-v9)
-            // سطر البروفايل ممكن يتأخر لحظات بعد التسجيل، فبنحاول مرتين — وأي خطأ (العمود لسه مش موجود) بيتجاهل وميوقفش إنشاء الحساب،
-            // ولو الحفظ فشل هنا هتتزامن تلقائيًا عند أول تسجيل دخول
+            // بنحفظ الاسم بس في البروفايل — كلمة المرور مش بتتخزن في التطبيق خالص.
+            // سطر البروفايل ممكن يتأخر لحظات بعد التسجيل، فبنحاول مرتين — وأي خطأ بيتجاهل وميوقفش إنشاء الحساب
             var saveAttempt = 0;
-            var saveShown = function(){
+            var saveName = function(){
               saveAttempt++;
-              sb.from("profiles").update({ full_name: name, shown_password: suPw }).eq("id", uid).then(function(r){
-                if (r && r.error && saveAttempt < 2){ setTimeout(saveShown, 900); return; }
+              sb.from("profiles").update({ full_name: name }).eq("id", uid).then(function(r){
+                if (r && r.error && saveAttempt < 2){ setTimeout(saveName, 900); return; }
                 boot();
               });
             };
-            saveShown();
+            saveName();
           } else {
             boot();
           }
@@ -3393,24 +3376,6 @@
           });
         });
       }
-      /* كلمة المرور اللي الأمين اختارها بنفسه (profiles.shown_password — schema-v9) وتظهر لمدير المخازن بس */
-      function renderUdCurPass(){
-        var cur = $("udCurPass"), note = $("udCurPassNote"), tog = $("udCurPassToggle"), cp = $("udCurPassCopy");
-        cur.type = "password"; tog.textContent = "إظهار";
-        if (S.udShownPass === null){
-          cur.value = ""; cur.placeholder = "—";
-          tog.disabled = true; cp.disabled = true;
-          note.textContent = "إظهار كلمات المرور لسه مش مفعّل في قاعدة البيانات (schema-v9) — فعّله عشان كلمة مرور كل أمين تظهر هنا.";
-        } else if (!S.udShownPass){
-          cur.value = ""; cur.placeholder = "غير متاحة";
-          tog.disabled = true; cp.disabled = true;
-          note.textContent = "الحساب ده اتعمل قبل تفعيل إظهار كلمات المرور، فكلمة المرور اللي الأمين اختارها بنفسه لسه مش متسجلة للعرض. هتظهر هنا تلقائيًا أول ما الأمين يسجل دخول مرة تانية بالتطبيق، أو عيّن له كلمة مرور جديدة من تحت وهتظهر هنا على طول.";
-        } else {
-          cur.value = S.udShownPass; cur.placeholder = "";
-          tog.disabled = false; cp.disabled = false;
-          note.textContent = "دي كلمة المرور اللي الأمين اختارها بنفسه — ظاهرة لك إنت بس كمدير مخازن.";
-        }
-      }
       function openUserDetail(uid){
         S.editingUserId = uid;
         var p = S.profilesById[uid];
@@ -3431,10 +3396,8 @@
         $("udPassOk").style.display = "none";
         $("udPassSave").disabled = false;
         $("udPassSave").textContent = "تعيين كلمة المرور";
-        S.udShownPass = ("shown_password" in p) ? (p.shown_password || "") : null;
-        renderUdCurPass();
         managerNav("userdetail");
-        // هات أحدث نسخة من البروفايل (وكلمة المرور المعروضة) من قاعدة البيانات — الأمين ممكن يكون سجل دخول وحدّثها بعد تحميل القائمة
+        // هات أحدث نسخة من البروفايل من قاعدة البيانات — بيانات الحساب ممكن تكون اتحدثت بعد تحميل القائمة
         sb.from("profiles").select("*").eq("id", uid).maybeSingle().then(function(fr){
           if (fr.error || !fr.data || S.editingUserId !== uid) return;
           if (fr.data.deleted_at){ toast("الحساب ده اتحذف خلاص", "err"); managerNav("users"); return; }
@@ -3445,8 +3408,6 @@
           $("udPendingHint").style.display = fr.data.active ? "none" : "";
           $("udActive").checked = !!fr.data.active;
           $("udRole").value = fr.data.role;
-          S.udShownPass = ("shown_password" in fr.data) ? (fr.data.shown_password || "") : null;
-          renderUdCurPass();
         });
         Promise.all([
           sb.from("keeper_warehouses").select("warehouse_id").eq("keeper_id", uid),
@@ -3532,25 +3493,6 @@
         }
         return out + "-" + (Math.floor(Math.random() * 90) + 10);
       }
-      $("udCurPassToggle").addEventListener("click", function(){
-        var inp = $("udCurPass");
-        var show = inp.type === "password";
-        inp.type = show ? "text" : "password";
-        this.textContent = show ? "إخفاء" : "إظهار";
-      });
-      $("udCurPassCopy").addEventListener("click", function(){
-        if (!S.udShownPass){ toast("كلمة المرور مش متاحة للعرض", "err"); return; }
-        function done(){ toast("تم نسخ كلمة المرور", "ok"); }
-        if (navigator.clipboard && navigator.clipboard.writeText){
-          navigator.clipboard.writeText(S.udShownPass).then(done, function(){ toast("تعذر النسخ — دوس «إظهار» وانسخها يدويًا", "err"); });
-        } else {
-          var inp = $("udCurPass");
-          inp.type = "text"; $("udCurPassToggle").textContent = "إخفاء";
-          inp.select();
-          try { document.execCommand("copy") ? done() : toast("تعذر النسخ — انسخها يدويًا", "err"); }
-          catch(e){ toast("تعذر النسخ — انسخها يدويًا", "err"); }
-        }
-      });
       $("udPassToggle").addEventListener("click", function(){
         var inp = $("udNewPass");
         var show = inp.type === "password";
@@ -3600,13 +3542,9 @@
             toast(passErrText(r.error), "err");
             return;
           }
+          // الكلمة الجديدة بتظهر للمدير هنا مرة واحدة بس وقت التعيين — مش بتتخزن في أي مكان يقدر يرجع لها منه
           $("udPassOkVal").textContent = pw;
           $("udPassOk").style.display = "";
-          // الكلمة الجديدة بقت هي الحالية — حدّث نسخة العرض عند المدير
-          if (S.profilesById[uid]) S.profilesById[uid].shown_password = pw;
-          S.udShownPass = pw;
-          renderUdCurPass();
-          sb.from("profiles").update({ shown_password: pw }).eq("id", uid).then(function(){});
           toast("تم تعيين كلمة المرور بنجاح — بلّغ الأمين بيها", "ok");
         }).catch(function(err){
           btn.disabled = false; btn.textContent = "تعيين كلمة المرور";
