@@ -214,6 +214,13 @@
         border-radius:.45rem; padding:.05rem .5rem; vertical-align:middle;
         direction:ltr; unicode-bidi:isolate; letter-spacing:.02em; font-variant-numeric:tabular-nums;
       }
+      /* ---------- نتائج بحث صنف طلب التحويل (v43) ---------- */
+      button.trq-row{ cursor:pointer; font-size:1rem; }
+      button.trq-row:hover{ border-color:var(--teal); box-shadow:var(--shadow-lg); }
+      button.trq-row:active{ transform:scale(.99); }
+      .trq-row.sel{ border-color:var(--teal); background:var(--teal-soft); box-shadow:var(--shadow); }
+      .trq-row.zero{ opacity:.5; cursor:default; }
+      .trq-none{ font-size:.88rem; color:var(--muted); font-weight:700; padding:.5rem .15rem; line-height:1.7; }
       /* ---------- صفحة الأصناف والأرصدة: شريط أدوات + بطاقات منظمة ---------- */
       .items-toolbar{
         background:var(--card); border:1px solid var(--line); border-radius:1rem;
@@ -1536,11 +1543,9 @@
                 <select class="inp" id="trqTo"></select>
                 <label class="f" for="trqFrom">من مخزن (المصدر)</label>
                 <select class="inp" id="trqFrom"></select>
-                <label class="f" for="trqCode">كود الصنف المطلوب في مخزن المصدر</label>
-                <div class="row">
-                  <input class="inp grow" id="trqCode" dir="ltr" placeholder="اكتب كود الصنف زي ما هو متسجل في مخزن المصدر" />
-                  <button class="btn ghost sm" type="button" id="trqLookupBtn" style="flex:none">بحث بالكود</button>
-                </div>
+                <label class="f" for="trqSearch">ابحث عن الصنف بالاسم أو جزء من الكود</label>
+                <input class="inp" id="trqSearch" placeholder="اكتب اسم الصنف أو جزء من كوده…" autocomplete="off" />
+                <div id="trqResults" style="margin-top:.5rem"></div>
                 <div id="trqItemInfo" style="margin-top:.5rem"></div>
                 <label class="f" for="trqQty">الكمية المطلوبة</label>
                 <input class="inp" id="trqQty" type="number" min="1" step="1" required />
@@ -1908,7 +1913,7 @@
         myMoves:[], countsBadgeN:0,
         countEd:null, countListK:[], countListM:[], countDetailM:null,
         trItems:[], trWarehouses:[], corrMove:null,
-        trAllWh:[], trLookup:null, trReqsK:[], trReqsM:[], trBadgeN:0, transfersBadgeN:0, trFilterM:"all",
+        trAllWh:[], trSel:null, trReqsK:[], trReqsM:[], trBadgeN:0, transfersBadgeN:0, trFilterM:"all",
         pendingCount:0,
         chatConv:null, chatMsgs:[], chatIds:{}, chatReads:{}, chatUnread:{}, chatKeepers:[], chatEntries:[], chatDirectory:{},
         chatChannel:null, chatInitDone:false, threadUiBuilt:null, chatPendingFile:null, chatHasMore:false, chatLoadingOlder:false,
@@ -2300,6 +2305,7 @@
       }
       function friendlyErr(err){
         var m = (err && err.message) ? err.message : String(err || "");
+        if (m.indexOf("search_transfer_source_items") >= 0 && (m.indexOf("does not exist") >= 0 || m.indexOf("schema cache") >= 0 || m.indexOf("Could not find") >= 0)) return "خاصية البحث بالاسم لسه مش مفعّلة في قاعدة البيانات — فعّلها (schema-v43) وحاول تاني";
         if ((m.indexOf("transfer_requests") >= 0 || m.indexOf("create_transfer_request") >= 0 || m.indexOf("manager_decide_transfer") >= 0 || m.indexOf("source_decide_transfer") >= 0 || m.indexOf("lookup_item_by_code") >= 0) && (m.indexOf("does not exist") >= 0 || m.indexOf("schema cache") >= 0 || m.indexOf("Could not find") >= 0)) return "خاصية طلبات التحويل لسه مش مفعّلة في قاعدة البيانات — فعّلها (schema-v26) وحاول تاني";
         if (m.indexOf("insufficient stock for item") >= 0){
           var insRest = m.slice(m.indexOf("insufficient stock for item") + "insufficient stock for item".length).trim();
@@ -2350,7 +2356,7 @@
         if (m.indexOf("request not pending manager") >= 0) return "الطلب ده مش في مرحلة موافقة المدير دلوقتي — اتقرر فيه خلاص";
         if (m.indexOf("request not pending source") >= 0) return "الطلب ده مش في مرحلة تأكيد أمين المخزن المصدر دلوقتي";
         if (m.indexOf("rejection reason required") >= 0) return "اكتب سبب الرفض — الرفض لازم يكون له سبب يوصل للطرف التاني";
-        if (m.indexOf("manager cannot create transfer requests") >= 0) return "تقديم طلبات التحويل شغل أمين المخزن المستلم — مدير المخازن بيوافق عليها بس";
+        if (m.indexOf("manager cannot create transfer requests") >= 0) return "مدير المخازن بيراجع طلبات التحويل بس — إنشاء الطلبات للأمناء";
         if (m.indexOf("manager cannot execute transfers") >= 0) return "تنفيذ التحويل شغل أمين المخزن المصدر بس — دور المدير هو الموافقة الأولية";
         if (m.indexOf("no warehouse access") >= 0) return "المخزن ده مش من مخازنك المخصصة لك";
         if (m.indexOf("no parts_add permission") >= 0) return "ليس لديك صلاحية «إضافة قطع غيار» اللازمة لتقديم طلبات التحويل — فعّلها من مدير المخازن";
@@ -6446,33 +6452,67 @@
         var sources = all.filter(function(w){ return w.id !== toSel.value; });
         fromSel.innerHTML = sources.length ? sources.map(function(w){ return '<option value="' + w.id + '">' + esc(w.name) + '</option>'; }).join("") : '<option value="">لا توجد مخازن أخرى</option>';
         if (prevFrom && sources.some(function(w){ return w.id === prevFrom; })) fromSel.value = prevFrom;
+        clearTrqSelection();
+        $("trqResults").innerHTML = "";
+      }
+      /* اختيار الصنف من نتائج البحث بالاسم/جزء الكود (v43): الأمين المستلم مش
+         مطالب يعرف أكواد مخزن المصدر — بيبحث بالاسم أو جزء من الكود، والاختيار
+         من النتائج بيثبّت الكود تلقائيًا في S.trSel. */
+      function clearTrqSelection(){
+        S.trSel = null;
         $("trqItemInfo").innerHTML = "";
-        S.trLookup = null;
       }
       $("trqTo").addEventListener("change", function(){ renderTrqFormOptions(); });
-      $("trqFrom").addEventListener("change", function(){ $("trqItemInfo").innerHTML = ""; S.trLookup = null; });
-      $("trqCode").addEventListener("input", function(){ $("trqItemInfo").innerHTML = ""; S.trLookup = null; });
-      $("trqLookupBtn").addEventListener("click", function(){
-        var code = $("trqCode").value.trim();
-        var fromId = $("trqFrom").value;
-        if (!fromId){ toast("اختر مخزن المصدر الأول", "err"); return; }
-        if (!code){ toast("اكتب كود الصنف المطلوب", "err"); return; }
-        var btn = this; btn.disabled = true; btn.textContent = "جارٍ البحث…";
-        sb.rpc("lookup_item_by_code", { p_warehouse_id: fromId, p_code: code }).then(function(r){
-          btn.disabled = false; btn.textContent = "بحث بالكود";
-          if (r.error){ toast(friendlyErr(r.error), "err"); return; }
-          S.trLookup = r.data || null;
-          if (!S.trLookup){ $("trqItemInfo").innerHTML = '<div class="hint-warn">الكود ده مش موجود في مخزن المصدر — اتأكد من الكود وحاول تاني</div>'; return; }
-          $("trqItemInfo").innerHTML = '<div class="hint-ok">الصنف: <b>' + esc(S.trLookup.name) + '</b> • الرصيد الحالي في مخزن المصدر: <b>' + esc(S.trLookup.quantity) + '</b> ' + esc(S.trLookup.unit || "") + '<br />الرصيد ده للمعلومية بس — التنفيذ النهائي بيأكده أمين مخزن المصدر حسب الرصيد وقت التنفيذ.</div>';
-        });
+      $("trqFrom").addEventListener("change", function(){ clearTrqSelection(); $("trqResults").innerHTML = ""; });
+      var trqSearchTimer = null, trqSearchSeq = 0;
+      $("trqSearch").addEventListener("input", function(){
+        clearTrqSelection();
+        if (trqSearchTimer) clearTimeout(trqSearchTimer);
+        trqSearchTimer = setTimeout(runTrqSearch, 300);
       });
+      function runTrqSearch(){
+        var q = $("trqSearch").value.trim();
+        var box = $("trqResults");
+        var fromId = $("trqFrom").value, toId = $("trqTo").value;
+        if (q.length < 2){ box.innerHTML = ""; return; }
+        if (!fromId || !toId){ box.innerHTML = '<div class="trq-none">اختر مخزن المصدر ومخزنك المستلم الأول</div>'; return; }
+        var seq = ++trqSearchSeq;
+        box.innerHTML = '<div class="trq-none">جارٍ البحث…</div>';
+        sb.rpc("search_transfer_source_items", { p_from_warehouse: fromId, p_to_warehouse: toId, p_query: q }).then(function(r){
+          if (seq !== trqSearchSeq) return;
+          if (r.error){ box.innerHTML = ""; toast(friendlyErr(r.error), "err"); return; }
+          renderTrqResults(r.data || []);
+        });
+      }
+      function renderTrqResults(items){
+        var box = $("trqResults");
+        if (!items.length){ box.innerHTML = '<div class="trq-none">لا توجد أصناف مطابقة في مخزن المصدر</div>'; return; }
+        box.innerHTML = items.map(function(it, i){
+          var qty = Number(it.quantity) || 0;
+          var dt = (it.category ? esc(it.category) + " • " : "") + 'المتاح في مخزن المصدر: <b>' + esc(qty) + "</b>" + (it.unit ? " " + esc(it.unit) : "");
+          var inner = '<div class="grow"><div class="nm">' + esc(it.name) + ' <span class="code-chip">' + esc(it.code) + '</span></div><div class="dt">' + dt + "</div>" +
+            (qty <= 0 ? '<div class="dt" style="color:var(--red); font-weight:700">الرصيد صفر — غير متاح</div>' : "") + "</div>";
+          if (qty <= 0) return '<div class="lrow trq-row zero">' + inner + "</div>";
+          return '<button class="lrow trq-row" type="button" data-trq-pick="' + i + '">' + inner + "</button>";
+        }).join("");
+        box.querySelectorAll("[data-trq-pick]").forEach(function(b){
+          b.addEventListener("click", function(){
+            var it = items[parseInt(b.getAttribute("data-trq-pick"), 10)];
+            if (!it) return;
+            S.trSel = { code: it.code, name: it.name, unit: it.unit || "", quantity: Number(it.quantity) || 0 };
+            box.querySelectorAll(".trq-row").forEach(function(row){ row.classList.remove("sel"); });
+            b.classList.add("sel");
+            $("trqItemInfo").innerHTML = '<div class="hint-ok">الصنف المختار: <b>' + esc(S.trSel.name) + '</b> (كود <span dir="ltr">' + esc(S.trSel.code) + '</span>) • الرصيد الحالي في مخزن المصدر: <b>' + esc(S.trSel.quantity) + "</b> " + esc(S.trSel.unit) + " — الرصيد ده للمعلومية بس، التنفيذ النهائي بيأكده أمين مخزن المصدر حسب الرصيد وقت التنفيذ.</div>";
+          });
+        });
+      }
       $("trqForm").addEventListener("submit", function(e){
         e.preventDefault();
         var fromId = $("trqFrom").value, toId = $("trqTo").value;
         if (!fromId || !toId){ toast("اختر مخزن المصدر ومخزنك المستلم", "err"); return; }
         if (fromId === toId){ toast("مينفعش التحويل لنفس المخزن", "err"); return; }
-        var code = $("trqCode").value.trim();
-        if (!code){ toast("اكتب كود الصنف المطلوب تحويله", "err"); return; }
+        if (!S.trSel){ toast("ابحث واختر الصنف من نتائج البحث الأول", "err"); return; }
+        var code = S.trSel.code;
         var qty = parseInt($("trqQty").value, 10);
         if (!qty || qty <= 0){ toast("اكتب كمية صحيحة", "err"); return; }
         var btn = $("trqSubmit");
