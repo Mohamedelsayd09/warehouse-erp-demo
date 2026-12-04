@@ -1052,6 +1052,7 @@
               <button type="button" data-mrtype="all" class="on">الكل</button>
               <button type="button" data-mrtype="add">إضافة</button>
               <button type="button" data-mrtype="issue">صرف</button>
+              <button type="button" data-mrtype="transfer">تحويلات</button>
             </div>
             <div id="mrTotals"></div>
           </div>
@@ -1070,6 +1071,7 @@
               <button type="button" data-mmtype="all" class="on">الكل</button>
               <button type="button" data-mmtype="add">إضافة</button>
               <button type="button" data-mmtype="issue">صرف</button>
+              <button type="button" data-mmtype="transfer">تحويلات</button>
             </div>
             <div class="row">
               <div class="grow">
@@ -1516,6 +1518,7 @@
                 <button type="button" data-krtype="all" class="on">الكل</button>
                 <button type="button" data-krtype="add">إضافة</button>
                 <button type="button" data-krtype="issue">صرف</button>
+                <button type="button" data-krtype="transfer">تحويلات</button>
               </div>
               <div id="krTotals"></div>
             </div>
@@ -1899,7 +1902,7 @@
         kItemFilter:"all", kItemSort:"code", kItemLimit:60, kItemCat:"all", kItemCard:"all",
         mvCardFilter:"all",
         mrType:"all", krType:"all",
-        mmType:"all", mmRows:[], mmItemById:{}, mmPpByName:{}, mmLimit:60, mmLoaded:false,
+        mmType:"all", mmRows:[], mmItemById:{}, mmPpByName:{}, mmLastAddPriceByItemId:{}, mmLimit:60, mmLoaded:false,
         myMoves:[], countsBadgeN:0,
         countEd:null, countListK:[], countListM:[], countDetailM:null,
         trItems:[], trWarehouses:[], corrMove:null,
@@ -1948,6 +1951,10 @@
         return Math.max(0, Math.round((b - a) / 86400000));
       }
       function isAdd(type){ return /_add$/.test(type) || type === "transfer_in"; }
+      /* مهمة 016: التحويلات اتجاهها إضافة/صرف للتلوين بس، لكنها مش إضافة ولا صرف في العدّ والقيم */
+      function isTransfer(type){ return type === "transfer_in" || type === "transfer_out"; }
+      function isRealAdd(type){ return /_add$/.test(type); }
+      function isRealIssue(type){ return /_issue$/.test(type); }
       /* ===== كود الصنف: كل صنف له كود خاص بيه في مخزنه، والإدخال والبحث بيتموا بالكود ===== */
       function normCode(c){ return String(c == null ? "" : c).trim().toLowerCase(); }
       function itemLabel(it){ return (it && it.code ? it.code + " — " : "") + (it ? (it.name || "") : ""); }
@@ -2388,7 +2395,26 @@
         clearTimeout(toastTimer);
         toastTimer = setTimeout(function(){ t.className = ""; }, 3400);
       }
+      /* مهمة 016: عند الخروج أو الرجوع لشاشة الدخول، الحقول والرسائل تتمسح عشان بيانات اللي خرج ما تفضلش باينة قدام اللي بعده */
+      function hideToast(){
+        clearTimeout(toastTimer);
+        var t = $("toast"); if (t) t.className = "";
+      }
+      function clearAuthForms(){
+        hideToast();
+        var lf = $("loginForm"), sf = $("signupForm");
+        if (lf) lf.reset();
+        if (sf) sf.reset();
+        ["loginErr","signupErr"].forEach(function(id){ var e = $(id); if (e){ e.textContent = ""; e.style.display = "none"; } });
+        var lb = $("loginBtn"); if (lb){ lb.disabled = false; lb.textContent = "دخول"; }
+        var sbBtn = $("signupBtn"); if (sbBtn){ sbBtn.disabled = false; sbBtn.textContent = "إنشاء الحساب"; }
+        if ($("tabLogin")) $("tabLogin").classList.add("on");
+        if ($("tabSignup")) $("tabSignup").classList.remove("on");
+        if (lf) lf.style.display = "";
+        if (sf) sf.style.display = "none";
+      }
       function showScreen(id){
+        if (id === "scr-auth") clearAuthForms();
         var screens = ["scr-loading","scr-auth","scr-pending","scr-manager","scr-keeper"];
         screens.forEach(function(s){ $(s).classList.toggle("on", s === id); });
         var inApp = (id === "scr-manager" || id === "scr-keeper");
@@ -2543,6 +2569,7 @@
             btn.disabled = false; btn.textContent = "دخول";
             if (res.error){ err.textContent = friendlyErr(res.error); err.style.display = "block"; return; }
             // كلمة المرور مش بتتخزن في أي مكان في التطبيق — الدخول بيتحقق منها عند Supabase Auth بس
+            clearAuthForms();
             boot();
           });
       });
@@ -2566,6 +2593,7 @@
           btn.disabled = false; btn.textContent = "إنشاء الحساب";
           if (res.error){ err.textContent = friendlyErr(res.error); err.style.display = "block"; return; }
           var uid = res.data && res.data.user ? res.data.user.id : null;
+          clearAuthForms();
           toast("تم إنشاء حسابك وإرسال طلب التفعيل لمدير المخازن", "ok");
           if (uid){
             // بنحفظ الاسم بس في البروفايل — كلمة المرور مش بتتخزن في التطبيق خالص.
@@ -2587,6 +2615,7 @@
 
       function doLogout(){
         closeDrawer();
+        clearAuthForms();
         sb.auth.signOut().then(function(){
           S.user = null; S.profile = null;
           showScreen("scr-auth");
@@ -2981,17 +3010,25 @@
 
       /* ----- التقرير اليومي + البحث بالسيريال — دوال مشتركة بين المدير والأمين ----- */
       function reportTotalsHtml(rows){
-        var adds = rows.filter(function(m){ return isAdd(m.type); });
-        var issues = rows.filter(function(m){ return !isAdd(m.type); });
+        var adds = rows.filter(function(m){ return isRealAdd(m.type); });
+        var issues = rows.filter(function(m){ return isRealIssue(m.type); });
+        var trIn = rows.filter(function(m){ return m.type === "transfer_in"; });
+        var trOut = rows.filter(function(m){ return m.type === "transfer_out"; });
         function sumQty(list){ return list.reduce(function(s, m){ return s + (Number(m.quantity) || 0); }, 0); }
         var addVal = adds.reduce(function(s, m){ return s + ((Number(m.quantity) || 0) * (m.unit_price != null ? (Number(m.unit_price) || 0) : 0)); }, 0);
-        return '<div style="height:.6rem"></div>' +
+        var html = '<div style="height:.6rem"></div>' +
           '<div class="fin-row"><span>عدد حركات الإضافة</span><b>' + adds.length + '</b></div>' +
           '<div class="fin-row"><span>إجمالي كمية الإضافة</span><b>' + sumQty(adds) + '</b></div>' +
           // قيمة الإضافات بالأسعار للمدير بس (schema-v41) — الأمين بيشوف الأعداد والكميات فقط
           (isManagerNow() ? '<div class="fin-row"><span>قيمة الإضافات (بالأسعار المسجلة)</span><b>' + fmtMoney(addVal) + '</b></div>' : '') +
           '<div class="fin-row"><span>عدد حركات الصرف</span><b>' + issues.length + '</b></div>' +
           '<div class="fin-row"><span>إجمالي كمية الصرف</span><b>' + sumQty(issues) + '</b></div>';
+        if (trIn.length || trOut.length){
+          html += '<div class="fin-row"><span>عدد حركات التحويل</span><b>' + (trIn.length + trOut.length) + '</b></div>' +
+            '<div class="fin-row"><span>كمية التحويلات الواردة</span><b>' + sumQty(trIn) + '</b></div>' +
+            '<div class="fin-row"><span>كمية التحويلات الصادرة</span><b>' + sumQty(trOut) + '</b></div>';
+        }
+        return html;
       }
       function fetchDayReport(warehouseIds, dateStr, typeFilter){
         var ids = (warehouseIds && warehouseIds.length) ? warehouseIds : S.warehouses.map(function(w){ return w.id; });
@@ -3002,8 +3039,9 @@
           if (rs[0].error) throw rs[0].error;
           var itemById = {}; (rs[1] || []).forEach(function(it){ itemById[it.id] = it; });
           var rows = (rs[0].data || []).filter(function(m){ return cairoDayStr(m.created_at) === dateStr; });
-          if (typeFilter === "add") rows = rows.filter(function(m){ return isAdd(m.type); });
-          if (typeFilter === "issue") rows = rows.filter(function(m){ return !isAdd(m.type); });
+          if (typeFilter === "add") rows = rows.filter(function(m){ return isRealAdd(m.type); });
+          if (typeFilter === "issue") rows = rows.filter(function(m){ return isRealIssue(m.type); });
+          if (typeFilter === "transfer") rows = rows.filter(function(m){ return isTransfer(m.type); });
           // للمدير بس: أسعار اليوم بتتدمج من دالة manager_movement_prices (schema-v41) — الأمين بياخد الصفوف من غير أسعار
           return fetchManagerMovementPricesMerged(ids).then(function(priceMap){
             mergeMovementPrices(rows, priceMap);
@@ -3162,7 +3200,9 @@
           var items = rs[0] || [];
           var today = cairoTodayStr();
           var todayMoves = (rs[1].data || []).filter(function(m){ return cairoDayStr(m.created_at) === today; });
-          var tAdds = todayMoves.filter(function(m){ return isAdd(m.type); }).length;
+          var tAdds = todayMoves.filter(function(m){ return isRealAdd(m.type); }).length;
+          var tIssues = todayMoves.filter(function(m){ return isRealIssue(m.type); }).length;
+          var tTransfers = todayMoves.filter(function(m){ return isTransfer(m.type); }).length;
           var low = items.filter(function(it){ return Number(it.quantity) <= Number(it.min_quantity); }).length;
           var pending = (rs[2].data || []).filter(function(p){ return !p.active && !p.deleted_at; }).length;
           setPendingBadge(pending);
@@ -3170,7 +3210,7 @@
             '<div class="istat"><b>' + S.warehouses.length + '</b><span>عدد المخازن</span></div>' +
             '<div class="istat"><b>' + items.length + '</b><span>إجمالي الأصناف</span></div>' +
             '<div class="istat low"><b>' + low + '</b><span>أصناف قربت تخلص</span></div>' +
-            '<div class="istat"><b>' + todayMoves.length + '</b><span>حركات النهاردة (' + tAdds + ' إضافة • ' + (todayMoves.length - tAdds) + ' صرف)</span></div>';
+            '<div class="istat"><b>' + todayMoves.length + '</b><span>حركات النهاردة (' + tAdds + ' إضافة • ' + tIssues + ' صرف' + (tTransfers ? ' • ' + tTransfers + ' تحويل' : '') + ')</span></div>';
           if (pending > 0) html += '<div class="istat low"><b>' + pending + '</b><span>حسابات منتظرة التفعيل</span></div>';
           var trPending = (rs[3] && !rs[3].error) ? (rs[3].data || []).length : 0;
           setTransfersBadge(trPending);
@@ -3224,18 +3264,28 @@
           return map;
         });
       }
+      /* مهمة 016: سعر التقييم للمدير — سعر الشراء المسجل أولًا، ولو مش موجود آخر سعر إضافة مسجل على حركة إضافة للصنف نفسه */
+      function effectiveItemPrice(it){
+        if (!it) return null;
+        var pp = S.mmPpByName[normItemName(it.name)];
+        if (pp != null && !isNaN(pp)) return { price: pp, src: "سعر الشراء" };
+        var lp = S.mmLastAddPriceByItemId ? S.mmLastAddPriceByItemId[it.id] : undefined;
+        if (lp != null && !isNaN(lp)) return { price: lp, src: "آخر سعر إضافة" };
+        return null;
+      }
       function mgrMoveRowHtml(m){
         var it = S.mmItemById[m.item_id];
         var add = isAdd(m.type);
         var priceLine;
-        if (add){
+        if (isRealAdd(m.type)){
           if (m.unit_price != null && m.unit_price !== "" && !isNaN(Number(m.unit_price))){
             priceLine = 'سعر الوحدة: ' + esc(fmtMoney(m.unit_price)) + ' • إجمالي الإضافة: ' + esc(fmtMoney(Number(m.quantity) * Number(m.unit_price)));
           } else priceLine = 'السعر: —';
         } else {
-          var pp = it ? S.mmPpByName[normItemName(it.name)] : undefined;
-          if (pp != null && !isNaN(pp)) priceLine = 'بسعر الشراء: ' + esc(fmtMoney(pp)) + ' للوحدة • قيمة المنصرف: ' + esc(fmtMoney(Number(m.quantity) * pp));
-          else priceLine = 'السعر: — (لا يوجد سعر شراء مسجل للصنف)';
+          var ep = effectiveItemPrice(it);
+          var valLabel = isTransfer(m.type) ? 'قيمة التحويل' : 'قيمة المنصرف';
+          if (ep) priceLine = 'ب' + ep.src + ': ' + esc(fmtMoney(ep.price)) + ' للوحدة • ' + valLabel + ': ' + esc(fmtMoney(Number(m.quantity) * ep.price));
+          else priceLine = 'السعر: — (لا يوجد سعر شراء ولا سعر إضافة مسجل للصنف)';
         }
         return '<div class="lrow">' +
           (m.photo_url ? '<img class="thumb" data-photo="' + esc(m.photo_url) + '" alt="صورة المستند" />' : '') +
@@ -3246,21 +3296,27 @@
           '<div class="dt">' + (add ? 'المصدر: ' : 'الجهة المصروف لها: ') + esc(m.destination || "—") + (m.reference_no ? ' • رقم الإذن: ' + esc(m.reference_no) : '') + (m.notes ? ' • ' + esc(m.notes) : '') + '</div></div></div>';
       }
       function mgrMovesTotalsHtml(rows){
-        var adds = rows.filter(function(m){ return isAdd(m.type); });
-        var issues = rows.filter(function(m){ return !isAdd(m.type); });
+        var adds = rows.filter(function(m){ return isRealAdd(m.type); });
+        var issues = rows.filter(function(m){ return isRealIssue(m.type); });
+        var trIn = rows.filter(function(m){ return m.type === "transfer_in"; });
+        var trOut = rows.filter(function(m){ return m.type === "transfer_out"; });
         function sumQty(list){ return list.reduce(function(s, m){ return s + (Number(m.quantity) || 0); }, 0); }
         var addVal = adds.reduce(function(s, m){ return s + ((Number(m.quantity) || 0) * (m.unit_price != null ? (Number(m.unit_price) || 0) : 0)); }, 0);
         var issueVal = issues.reduce(function(s, m){
-          var it = S.mmItemById[m.item_id];
-          var pp = it ? S.mmPpByName[normItemName(it.name)] : undefined;
-          return s + ((Number(m.quantity) || 0) * (pp != null && !isNaN(pp) ? pp : 0));
+          var ep = effectiveItemPrice(S.mmItemById[m.item_id]);
+          return s + ((Number(m.quantity) || 0) * (ep ? ep.price : 0));
         }, 0);
-        return '<div style="height:.6rem"></div>' +
+        var html = '<div style="height:.6rem"></div>' +
           '<div class="fin-row"><span>عدد الحركات</span><b>' + rows.length + '</b></div>' +
           '<div class="fin-row"><span>إجمالي كمية الإضافة</span><b>' + sumQty(adds) + '</b></div>' +
-          '<div class="fin-row"><span>إجمالي كمية الصرف</span><b>' + sumQty(issues) + '</b></div>' +
-          '<div class="fin-row"><span>قيمة الإضافات (بالأسعار المسجلة)</span><b>' + fmtMoney(addVal) + '</b></div>' +
-          '<div class="fin-row"><span>قيمة المنصرف بسعر الشراء</span><b>' + fmtMoney(issueVal) + '</b></div>';
+          '<div class="fin-row"><span>إجمالي كمية الصرف</span><b>' + sumQty(issues) + '</b></div>';
+        if (trIn.length || trOut.length){
+          html += '<div class="fin-row"><span>تحويلات واردة (كمية)</span><b>' + sumQty(trIn) + '</b></div>' +
+            '<div class="fin-row"><span>تحويلات صادرة (كمية)</span><b>' + sumQty(trOut) + '</b></div>';
+        }
+        html += '<div class="fin-row"><span>قيمة الإضافات (بالأسعار المسجلة)</span><b>' + fmtMoney(addVal) + '</b></div>' +
+          '<div class="fin-row"><span>قيمة المنصرف بسعر الشراء أو آخر سعر إضافة</span><b>' + fmtMoney(issueVal) + '</b></div>';
+        return html;
       }
       function filteredMgrMoves(){
         var from = $("mmFrom").value, to = $("mmTo").value;
@@ -3269,8 +3325,9 @@
           var day = cairoDayStr(m.created_at);
           if (from && day < from) return false;
           if (to && day > to) return false;
-          if (S.mmType === "add" && !isAdd(m.type)) return false;
-          if (S.mmType === "issue" && isAdd(m.type)) return false;
+          if (S.mmType === "add" && !isRealAdd(m.type)) return false;
+          if (S.mmType === "issue" && !isRealIssue(m.type)) return false;
+          if (S.mmType === "transfer" && !isTransfer(m.type)) return false;
           if (q){
             var it = S.mmItemById[m.item_id];
             var hay = ((it ? it.name : "") + " " + (it ? (it.code || "") : "") + " " + (m.reference_no || "") + " " + (m.destination || "")).toLowerCase();
@@ -3314,6 +3371,10 @@
           mergeMovementPrices(S.mmRows, rs[3] || {});
           S.mmItemById = {}; (rs[1] || []).forEach(function(it){ S.mmItemById[it.id] = it; });
           S.mmPpByName = rs[2] || {};
+          S.mmLastAddPriceByItemId = {};
+          (S.mmRows || []).forEach(function(m){
+            if (m.type === "parts_add" && !m.corrected && m.unit_price != null && m.unit_price !== "" && !isNaN(Number(m.unit_price)) && !(m.item_id in S.mmLastAddPriceByItemId)) S.mmLastAddPriceByItemId[m.item_id] = Number(m.unit_price);
+          });
           S.mmLimit = 60;
           renderManagerMoves();
         }).catch(function(err){
@@ -4024,6 +4085,7 @@
           var it = r.data || {};
           toast("تم تسجيل الحركة بنجاح — رصيد «" + (it.name || "") + "» الآن: " + (it.quantity != null ? it.quantity : "") + " " + (it.unit || "") + (newItemFinalCode ? " — كود الصنف الجديد: " + newItemFinalCode : ""), "ok");
           prepareMoveForm();
+          window.scrollTo(0,0);
         }).catch(fail);
       });
 
