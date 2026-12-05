@@ -809,11 +809,13 @@
       html.pc-shell .auth-wrap{ max-width:470px; padding-top:7vh; }
       html.pc-shell .auth-wrap .btn{ width:100%; }
       html.pc-shell .wh-grid{ grid-template-columns:repeat(auto-fill, minmax(270px, 1fr)); }
-      html.pc-shell .items-stats{ grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); }
+      html.pc-shell .items-stats{ grid-template-columns:repeat(auto-fit, minmax(110px, 1fr)); }
+      html.pc-shell .istat{ padding:.45rem .3rem .4rem; }
+      html.pc-shell .istat span{ font-size:.7rem; line-height:1.35; }
       html.pc-shell .sc-grid{ grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); }
       html.pc-shell .item-card{ border-radius:.6rem; box-shadow:none; padding:.55rem .8rem; }
       html.pc-shell .item-card:nth-child(even){ background:#f6fafc; }
-      html.pc-shell [data-theme="dark"] .item-card:nth-child(even){ background:rgba(255,255,255,.03); }
+      html.pc-shell[data-theme="dark"] .item-card:nth-child(even){ background:rgba(255,255,255,.03); }
       html.pc-shell .group-head{ position:sticky; top:4.2rem; z-index:5; background:var(--bg); padding:.4rem 0; }
       html.pc-shell .modal-card{ max-width:740px; }
       html.pc-shell .msg{ max-width:60%; }
