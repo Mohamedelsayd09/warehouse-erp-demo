@@ -14,6 +14,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" integrity="sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz" crossorigin="anonymous"></script>
     <style>
       :root{
         --bg:#edf1f5; --card:#ffffff; --ink:#14232c; --muted:#5b6d77; --line:#dbe3e9; --line-strong:#bccfda;
@@ -4854,7 +4855,7 @@
             p.procedure_price == null ? "" : p.procedure_price, paid,
             p.procedure_price == null ? "" : (Number(p.procedure_price) - Number(paid)), userName(p.created_by)];
         });
-        downloadCsv("صيانة-خارجية-" + whName(data.whId) + "-" + cairoTodayStr() + ".csv", headers, body);
+        downloadXlsx("صيانة-خارجية-" + whName(data.whId) + "-" + cairoTodayStr() + ".xlsx", headers, body, { sheet: "الصيانة الخارجية", textCols: [0], numCols: [9, 10, 11] });
         toast("تم تصدير " + rows.length + " إذن — الملف بيفتح في Excel", "ok");
       });
       /* تقرير تكلفة الورش: لكل ورشة عدد الأذون وإجمالي أسعار الإجراءات والمدفوع والمتبقي ومتوسط أيام البقاء برا */
@@ -5967,17 +5968,43 @@
         return true;
       }
 
-      /* ================= تصدير Excel (ملف CSV بيفتح في Excel بالعربي) ================= */
-      function downloadCsv(filename, headers, rows){
-        function cell(v){ return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; }
-        var lines = [headers.map(cell).join(",")];
-        rows.forEach(function(r){ lines.push(r.map(cell).join(",")); });
-        var blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type:"text/csv;charset=utf-8" });
-        var url = URL.createObjectURL(blob);
-        var a = document.createElement("a");
-        a.href = url; a.download = filename;
-        document.body.appendChild(a); a.click();
-        setTimeout(function(){ URL.revokeObjectURL(url); if (a.parentNode) a.parentNode.removeChild(a); }, 800);
+      /* ================= تصدير Excel منسق (xlsx) =================
+         ملف Excel حقيقي: صف عناوين مميز ومجمد، اتجاه يمين لليسار، عرض أعمدة
+         مناسب، عمود الكود كنص (Excel ما يحوّلش «1/4» لتاريخ)، والأرقام رقمية. */
+      function downloadXlsx(filename, headers, rows, opts){
+        opts = opts || {};
+        var textCols = opts.textCols || [];
+        var numCols = opts.numCols || [];
+        if (typeof ExcelJS === "undefined"){ toast("مكتبة التصدير لسه بتحمّل، استنى ثواني وحاول تاني", "err"); return; }
+        var wb = new ExcelJS.Workbook();
+        var ws = wb.addWorksheet(opts.sheet || "تصدير", { views: [{ rightToLeft: true, state: "frozen", ySplit: 1 }] });
+        var widths = headers.map(function(h){ return String(h).length; });
+        rows.forEach(function(r){ r.forEach(function(v, i){ var len = String(v == null ? "" : v).length; if (len > widths[i]) widths[i] = len; }); });
+        ws.columns = headers.map(function(h, i){ return { header: h, width: Math.min(48, Math.max(11, widths[i] + 3)) }; });
+        var head = ws.getRow(1);
+        head.eachCell(function(c){
+          c.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 12 };
+          c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0D3A4F" } };
+          c.alignment = { horizontal: "center", vertical: "middle" };
+        });
+        head.height = 24;
+        rows.forEach(function(r){
+          var out = r.map(function(v, i){
+            if (textCols.indexOf(i) >= 0) return String(v == null ? "" : v);
+            if (numCols.indexOf(i) >= 0){ var n = Number(v); return (v === "" || v == null || isNaN(n)) ? (v == null ? "" : v) : n; }
+            return v == null ? "" : v;
+          });
+          var row = ws.addRow(out);
+          textCols.forEach(function(i){ row.getCell(i + 1).numFmt = "@"; });
+        });
+        wb.xlsx.writeBuffer().then(function(buf){
+          var blob = new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement("a");
+          a.href = url; a.download = filename;
+          document.body.appendChild(a); a.click();
+          setTimeout(function(){ URL.revokeObjectURL(url); if (a.parentNode) a.parentNode.removeChild(a); }, 800);
+        }).catch(function(){ toast("حصلت مشكلة أثناء إنشاء ملف Excel", "err"); });
       }
       var MOVE_CSV_HEADERS = ["التاريخ","المخزن","كود الصنف","الصنف","نوع الحركة","الكمية","الوحدة","سعر الوحدة","رقم الإذن","الجهة / المصدر","الأمين","حالة التصحيح","ملاحظات"];
       // تصدير الأمين من غير عمود سعر الوحدة خالص (schema-v41) — الأسعار للمدير بس
@@ -6003,22 +6030,22 @@
       $("mmExport").addEventListener("click", function(){
         var rows = filteredMgrMoves();
         if (!rows.length){ toast("لا توجد حركات مطابقة للتصدير", "err"); return; }
-        downloadCsv("حركات-" + cairoTodayStr() + ".csv", MOVE_CSV_HEADERS, moveExportRows(rows, S.mmItemById));
+        downloadXlsx("حركات-" + cairoTodayStr() + ".xlsx", MOVE_CSV_HEADERS, moveExportRows(rows, S.mmItemById), { sheet: "الحركات", textCols: [2, 8], numCols: [5, 7] });
         toast("تم تصدير " + rows.length + " حركة — الملف بيفتح في Excel", "ok");
       });
       $("mItemsExport").addEventListener("click", function(){
         if (!S.mItems || !S.mItems.length){ toast("لا توجد أصناف للتصدير", "err"); return; }
-        downloadCsv("أرصدة-" + whName($("mItemWh").value) + "-" + cairoTodayStr() + ".csv", ITEM_CSV_HEADERS, itemsExportRows(S.mItems));
+        downloadXlsx("أرصدة-" + whName($("mItemWh").value) + "-" + cairoTodayStr() + ".xlsx", ITEM_CSV_HEADERS, itemsExportRows(S.mItems), { sheet: "الأرصدة", textCols: [0], numCols: [5, 6] });
         toast("تم تصدير أرصدة " + S.mItems.length + " صنف", "ok");
       });
       $("kItemsExport").addEventListener("click", function(){
         if (!S.keeperItems || !S.keeperItems.length){ toast("لا توجد أصناف للتصدير", "err"); return; }
-        downloadCsv("أرصدة-" + whName(S.curWh) + "-" + cairoTodayStr() + ".csv", ITEM_CSV_HEADERS, itemsExportRows(S.keeperItems));
+        downloadXlsx("أرصدة-" + whName(S.curWh) + "-" + cairoTodayStr() + ".xlsx", ITEM_CSV_HEADERS, itemsExportRows(S.keeperItems), { sheet: "الأرصدة", textCols: [0], numCols: [5, 6] });
         toast("تم تصدير أرصدة " + S.keeperItems.length + " صنف", "ok");
       });
       $("myMovesExport").addEventListener("click", function(){
         if (!S.myMoves || !S.myMoves.length){ toast("لا توجد حركات للتصدير", "err"); return; }
-        downloadCsv("حركاتي-" + cairoTodayStr() + ".csv", MOVE_CSV_HEADERS_KEEPER, moveExportRows(S.myMoves, S.myItemById || {}, false));
+        downloadXlsx("حركاتي-" + cairoTodayStr() + ".xlsx", MOVE_CSV_HEADERS_KEEPER, moveExportRows(S.myMoves, S.myItemById || {}, false), { sheet: "حركاتي", textCols: [2, 7], numCols: [5] });
         toast("تم تصدير " + S.myMoves.length + " حركة", "ok");
       });
 
@@ -6395,7 +6422,7 @@
       }
 
       /* ================= طلبات التحويل بين المخازن (schema-v26) =================
-         سلسلة الموافقات المعتمدة: أمين المخزن المستلم بيقدّم طلب التحويل →
+         سلسلة الموافقات اللي طلبها محمد: أمين المخزن المستلم بيقدّم طلب التحويل →
          مدير المخازن بيوافق أو يرفض الأول → الطلب بيروح لأمين المخزن المصدر، وهو
          بيأكد التنفيذ بناءً على الرصيد الفعلي عنده (يقدر ينفّذ كمية أقل من المطلوبة)
          أو يرفض بسبب. مفيش خصم أو إضافة بتتسجل غير لحظة تأكيد أمين المخزن المصدر،
