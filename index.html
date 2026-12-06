@@ -2260,7 +2260,7 @@
       /* ===== تحميل كل أصناف المخزن: PostgREST بيرجع 1000 صف كحد أقصى في الطلب الواحد،
          فبنطلب على صفحات range لحد ما نجيب الكل — من غيرها أي مخزن فيه أكتر من 1000 صنف
          كانت أصنافه بتتقطع ومبتظهرش ولا بتتلاقى في البحث ===== */
-      function fetchAllItems(warehouseIds, columns){
+      function fetchAllItems(warehouseIds, columns, knownCount){
         var ids = warehouseIds || [];
         var PAGE = 1000;
         function baseQ(){
@@ -2289,7 +2289,9 @@
         }
         /* 021-1a: أول صفحة والعدّ بيتحملوا بالتوازي — المخزن الصغير بيخلص في رحلة واحدة زي قبل كده،
            والمخزن الكبير بيجيب باقي الصفحات بالتوازي بدل التسلسل */
-        return Promise.all([page(0), countItems(ids).catch(function(){ return null; })]).then(function(rs){
+        /* 021-1a-fix2: لو اللي نادى عنده وعد عدّ جاهز (رئيسية المدير) نعيد استخدامه بدل طلب HEAD مكرر */
+        var countP = knownCount ? Promise.resolve(knownCount).catch(function(){ return null; }) : countItems(ids).catch(function(){ return null; });
+        return Promise.all([page(0), countP]).then(function(rs){
           var first = rs[0], total = rs[1];
           if (first.length < PAGE) return dedupeById(first);
           function continueSequential(all, from){
@@ -3400,12 +3402,14 @@
           if (box) box.insertAdjacentHTML("beforeend", html);
         }
         var whIds = S.warehouses.map(function(w){ return w.id; });
-        /* إجمالي الأصناف: عدّ من السيرفر من غير جلب صفوف */
-        countItems(whIds).then(function(n){ fill("mStatTotal", n); })
+        /* إجمالي الأصناف: عدّ من السيرفر من غير جلب صفوف — وعد واحد بيُعاد استخدامه في جلب «قربت تخلص»
+           (021-1a-fix2: كان فيه طلب HEAD مكرر بنفس الرابط في كل تحميل للرئيسية) */
+        var totalCountP = countItems(whIds);
+        totalCountP.then(function(n){ fill("mStatTotal", n); })
           .catch(function(){ fill("mStatTotal", "—"); });
         /* «قربت تخلص» = الكمية ≤ حد النقص لكل صنف — مقارنة بين عمودين PostgREST ميقدرش يعملها كعدّ،
            فبنجيب عمودين بس (الكمية وحد النقص) وبصفحات متوازية؛ العدّ الحقيقي من السيرفر محتاج دالة قاعدة بيانات (مراجعة لاحقة) */
-        fetchAllItems(whIds, "quantity, min_quantity").catch(function(){ return null; }).then(function(items){
+        fetchAllItems(whIds, "quantity, min_quantity", totalCountP).catch(function(){ return null; }).then(function(items){
           if (items == null){ fill("mStatLow", "—"); return; }
           var low = items.filter(function(it){ return Number(it.quantity) <= Number(it.min_quantity); }).length;
           fill("mStatLow", low);
@@ -3434,15 +3438,14 @@
             setPendingBadge(r.count);
             if (r.count > 0) appendTile('<div class="istat low"><b>' + r.count + '</b><span>حسابات منتظرة التفعيل</span></div>');
           }).catch(function(){ /* الشارة تفضل زي ما هي عند الفشل */ });
-        /* طلبات التحويل المنتظرة: عدّ من السيرفر */
-        sb.from("transfer_requests").select("id", { count:"exact", head:true }).eq("status", "pending_manager")
-          .then(function(r){
+        /* طلبات التحويل المنتظرة: عدّ من السيرفر — وعد واحد مشترك مع شارة بدء التشغيل
+           (021-1a-fix3: كان فيه طلبان بنفس الرابط GET+HEAD في كل تحميل للرئيسية) */
+        fetchTransfersPendingCount()
+          .then(function(trPending){
             if (gen !== S._mHomeGen) return;
-            if (r.error || r.count == null) return; /* 021-1a-fix: الفشل ما يخفيش شارة التحويلات */
-            var trPending = r.count;
             setTransfersBadge(trPending);
             if (trPending > 0) appendTile('<div class="istat low"><b>' + trPending + '</b><span>طلبات تحويل منتظرة موافقتك</span></div>');
-          }).catch(function(){ /* الشارة تفضل زي ما هي عند الفشل */ });
+          }).catch(function(){ /* 021-1a-fix: الفشل ما يخفيش شارة التحويلات ولا يدّعي صفر */ });
       }
 
       /* ----- manager: صفحة الحركات — كل الحركات بتاريخها وصنفها وكودها وعددها وسعرها والجهة المصروف لها ----- */
@@ -6957,10 +6960,26 @@
         }
         updateMenuDot();
       }
+      /* 021-1a-fix3: عدّ طلبات التحويل المنتظرة بوعد واحد قيد التنفيذ — بدء التشغيل والرئيسية
+         بيشاركوا نفس الطلب بدل طلبين بنفس الرابط (GET+HEAD) في كل تحميل للرئيسية */
+      var _trPendingP = null;
+      function fetchTransfersPendingCount(){
+        if (_trPendingP) return _trPendingP;
+        _trPendingP = sb.from("transfer_requests").select("id", { count:"exact", head:true }).eq("status", "pending_manager")
+          .then(function(r){
+            if (!r.error && r.count != null) return r.count;
+            /* HEAD فشل: محاولة واحدة بجلب الصفوف قبل اعتبار العدّ غير متاح — بيحافظ على
+               سلوك الشارة القديم (طلب الـGET كان بينقذها) من غير تكرار في المسار الطبيعي */
+            return sb.from("transfer_requests").select("id").eq("status", "pending_manager").then(function(r2){
+              if (r2.error) throw r2.error;
+              return (r2.data || []).length;
+            });
+          })
+          .then(function(n){ _trPendingP = null; return n; }, function(e){ _trPendingP = null; throw e; });
+        return _trPendingP;
+      }
       function refreshTransfersBadge(){
-        sb.from("transfer_requests").select("id").eq("status", "pending_manager").then(function(r){
-          if (!r.error) setTransfersBadge((r.data || []).length);
-        });
+        fetchTransfersPendingCount().then(function(n){ setTransfersBadge(n); }).catch(function(){ /* الشارة تفضل زي ما هي عند الفشل */ });
       }
       function loadManagerTransfers(){
         $("mTrList").innerHTML = '<div class="muted small" style="padding:.5rem 0">جارٍ التحميل…</div>';
