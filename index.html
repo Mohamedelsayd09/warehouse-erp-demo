@@ -253,6 +253,14 @@
       .istat.ok b{ color:var(--green); }
       .istat.low b{ color:var(--amber-ink); }
       .istat.out b{ color:var(--red); }
+      /* 021-1a: هياكل تحميل (skeleton) بنفس أبعاد المحتوى الحقيقي عشان مفيش قفزة في التخطيط */
+      .skel-num{ opacity:.4; animation:skelPulse 1.1s ease-in-out infinite; }
+      @keyframes skelPulse{ 50%{ opacity:.12; } }
+      .skel-card{ pointer-events:none; }
+      .skel-bar{ height:.72rem; border-radius:.4rem; background:var(--line); animation:skelPulse 1.1s ease-in-out infinite; }
+      .skel-bar.w55{ width:55%; } .skel-bar.w35{ width:35%; } .skel-bar.w70{ width:70%; }
+      .skel-lines{ flex:1; display:flex; flex-direction:column; gap:.45rem; justify-content:center; min-width:0; }
+      .skel-code{ width:4.6rem; flex:none; border-radius:.65rem; background:var(--line); min-height:3.2rem; animation:skelPulse 1.1s ease-in-out infinite; }
       .fchips{ display:flex; gap:.45rem; flex-wrap:wrap; margin:.15rem 0 .55rem; }
       .fchips button{
         border:1.5px solid var(--line); background:var(--card); color:var(--ink);
@@ -275,6 +283,8 @@
         display:flex; align-items:stretch; gap:.7rem; flex-wrap:wrap;
         background:var(--card); border:1px solid var(--line); border-radius:.85rem;
         box-shadow:var(--shadow); padding:.65rem .7rem; margin-bottom:.5rem;
+        /* 021-1a: المتصفح يتخطى رسم الكروت برا الشاشة — قوائم طويلة أنعم في السكرول */
+        content-visibility:auto; contain-intrinsic-size:auto 84px;
       }
       @media (max-width:420px){
         .item-code{ width:3.9rem; }
@@ -1979,6 +1989,53 @@
 
       function $(id){ return document.getElementById(id); }
       function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+      /* 021-1a: تأجيل تنفيذ البحث لحد ما الكتابة تهدا — نفس النتيجة النهائية، رسم أقل أثناء الكتابة */
+      function debounce(fn, ms){
+        var t = null;
+        return function(){
+          var a = arguments, self = this;
+          clearTimeout(t);
+          t = setTimeout(function(){ fn.apply(self, a); }, ms || 150);
+        };
+      }
+      /* 021-1a: هياكل تحميل لقائمة الأصناف وبلاطات الإحصاء أثناء جلب البيانات */
+      function skeletonCardsHtml(n){
+        var one = '<div class="item-card skel-card" aria-hidden="true"><div class="skel-code"></div><div class="skel-lines"><div class="skel-bar w55"></div><div class="skel-bar w35"></div></div></div>';
+        var out = "";
+        for (var i = 0; i < (n || 5); i++) out += one;
+        return out;
+      }
+      function skeletonStatsHtml(){
+        var lbl = ["إجمالي الأصناف","متوفر","قرب يخلص","نافد"], out = "";
+        for (var i = 0; i < 4; i++) out += '<div class="istat"><b class="skel-num">…</b><span>' + lbl[i] + '</span></div>';
+        return out;
+      }
+      /* 021-1a-fix (مراجعة Instinct): عند فشل التحميل الشرايط تعرض «—» مش صفر ولا هيكل نابض للأبد */
+      function failedStatsHtml(){
+        var lbl = ["إجمالي الأصناف","متوفر","قرب يخلص","نافد"], out = "";
+        for (var i = 0; i < 4; i++) out += '<div class="istat"><b>—</b><span>' + lbl[i] + '</span></div>';
+        return out;
+      }
+      /* 021-1a-fix: منع تكرار الصفوف عند حدود الصفحات لو البيانات اتغيرت بين طلبات الصفحات المتوازية */
+      function dedupeById(rows){
+        var seen = {}, out = [];
+        (rows || []).forEach(function(r){
+          if (r && r.id != null){ if (seen[r.id]) return; seen[r.id] = 1; }
+          out.push(r);
+        });
+        return out;
+      }
+      /* 021-1a: عدّ الأصناف من السيرفر من غير جلب الصفوف (HEAD + count) — نفس فلترة fetchAllItems بالظبط */
+      function countItems(warehouseIds){
+        var ids = warehouseIds || [];
+        var q = sb.from("items").select("id", { count:"exact", head:true });
+        if (ids.length === 1) q = q.eq("warehouse_id", ids[0]);
+        else if (ids.length > 1) q = q.in("warehouse_id", ids);
+        return q.then(function(r){
+          if (r.error || r.count == null) throw (r.error || new Error("count unavailable"));
+          return r.count;
+        });
+      }
       var dtf = new Intl.DateTimeFormat("ar-EG", { timeZone:"Africa/Cairo", year:"numeric", month:"short", day:"numeric", hour:"numeric", minute:"2-digit" });
       function fmtDate(iso){ try { return dtf.format(new Date(iso)); } catch(e){ return ""; } }
       var dtfDay = new Intl.DateTimeFormat("ar-EG", { timeZone:"Africa/Cairo", year:"numeric", month:"long", day:"numeric" });
@@ -2205,21 +2262,54 @@
          كانت أصنافه بتتقطع ومبتظهرش ولا بتتلاقى في البحث ===== */
       function fetchAllItems(warehouseIds, columns){
         var ids = warehouseIds || [];
-        var PAGE = 1000, all = [];
-        function page(from){
+        var PAGE = 1000;
+        function baseQ(){
           var q = sb.from("items").select(columns || "*");
           if (ids.length === 1) q = q.eq("warehouse_id", ids[0]);
           else if (ids.length > 1) q = q.in("warehouse_id", ids);
-          return q.order("code", { ascending:true, nullsFirst:false }).order("name").order("id")
+          return q;
+        }
+        function page(from){
+          return baseQ().order("code", { ascending:true, nullsFirst:false }).order("name").order("id")
             .range(from, from + PAGE - 1).then(function(r){
               if (r.error) throw r.error;
-              var rows = r.data || [];
-              all = all.concat(rows);
-              if (rows.length === PAGE) return page(from + PAGE);
-              return all;
+              return r.data || [];
             });
         }
-        return page(0);
+        function sequential(){
+          var all = [];
+          function step(from){
+            return page(from).then(function(rows){
+              all = all.concat(rows);
+              if (rows.length === PAGE) return step(from + PAGE);
+              return dedupeById(all);
+            });
+          }
+          return step(0);
+        }
+        /* 021-1a: أول صفحة والعدّ بيتحملوا بالتوازي — المخزن الصغير بيخلص في رحلة واحدة زي قبل كده،
+           والمخزن الكبير بيجيب باقي الصفحات بالتوازي بدل التسلسل */
+        return Promise.all([page(0), countItems(ids).catch(function(){ return null; })]).then(function(rs){
+          var first = rs[0], total = rs[1];
+          if (first.length < PAGE) return dedupeById(first);
+          function continueSequential(all, from){
+            return page(from).then(function(rows){
+              all = all.concat(rows);
+              if (rows.length === PAGE) return continueSequential(all, from + PAGE);
+              return dedupeById(all);
+            });
+          }
+          if (total == null) return continueSequential(first.slice(), PAGE);
+          var pages = Math.ceil(total / PAGE);
+          var jobs = [];
+          for (var i = 1; i < pages; i++) jobs.push(page(i * PAGE));
+          return Promise.all(jobs).then(function(parts){
+            var all = first.concat(parts.reduce(function(a, b){ return a.concat(b); }, []));
+            /* لو آخر صفحة رجعت ممتلئة، ممكن يكون اتضاف صفوف بعد العدّ — نكمّل تسلسلي لحد صفحة قصيرة */
+            if (parts.length && parts[parts.length - 1].length === PAGE) return continueSequential(all, pages * PAGE);
+            return dedupeById(all);
+          });
+        }).catch(function(){ return sequential(); });
       }
       /* تعبئة اختيار «القسم» وقائمة الاقتراحات من أصناف المخزن الحالي: «كل الأقسام» + كل قسم بعدد أصنافه + «بدون قسم» آخر حاجة */
       function fillCategoryControls(sel, datalist, items, current){
@@ -2682,7 +2772,7 @@
         closeDrawer();
         clearAuthForms();
         sb.auth.signOut().then(function(){
-          S.user = null; S.profile = null;
+          S.user = null; S.profile = null; S._prefetch = null; /* 021-1a: مفيش بيانات محملة مسبقًا تعبر بين المستخدمين */
           showScreen("scr-auth");
         });
       }
@@ -2717,11 +2807,15 @@
 
       function boot(){
         showScreen("scr-loading");
+        S._prefetch = null; /* 021-1a: أي تحميل مسبق من جلسة سابقة يتلغي قبل ما نبدأ */
         sb.auth.getSession().then(function(res){
           var session = res.data ? res.data.session : null;
           if (!session){ showScreen("scr-auth"); return; }
           S.user = session.user;
-          sb.from("profiles").select("*").eq("id", S.user.id).maybeSingle()
+          var uid = S.user.id;
+          /* 021-1a: المخازن وبروفايل المستخدم مستقلين عن بعض — بيتحملوا بالتوازي بدل التسلسل */
+          var whP = loadWarehouses();
+          sb.from("profiles").select("*").eq("id", uid).maybeSingle()
             .then(function(r){
               if (r.error){ toast(friendlyErr(r.error), "err"); showScreen("scr-auth"); return; }
               S.profile = r.data;
@@ -2733,11 +2827,23 @@
               $("whoLine").textContent = (S.profile.full_name || displayUsernameFromEmail(S.user.email)) + " — " + (S.profile.role === "manager" ? "مدير المخازن" : "أمين مخزن");
               $("drawerName").textContent = S.profile.full_name || displayUsernameFromEmail(S.user.email) || "مستخدم";
               $("drawerRole").textContent = S.profile.role === "manager" ? "مدير المخازن" : "أمين مخزن";
-              loadWarehouses().then(function(){
+              /* 021-1a: تحميل بيانات الدور يبدأ فورًا بالتوازي مع اكتمال تحميل المخازن */
+              if (S.profile.role === "keeper"){
+                S._prefetch = { uid:uid, keeper: Promise.all([
+                  sb.from("keeper_warehouses").select("warehouse_id").eq("keeper_id", uid),
+                  sb.from("keeper_permissions").select("permission, allowed").eq("keeper_id", uid)
+                ]) };
+              } else {
+                S._prefetch = { uid:uid, mgrProfiles: sb.from("profiles").select("*") };
+              }
+              whP.then(function(){
                 if (S.profile.role === "manager") startManager();
                 else startKeeper();
                 tryRegisterPushToken();
                 handleDeepLink();
+              }).catch(function(){
+                toast("تعذر تحميل البيانات — تحقق من اتصال الإنترنت وحاول تاني", "err");
+                showScreen("scr-auth");
               });
             });
         });
@@ -2790,9 +2896,11 @@
         showScreen("scr-manager");
         S.appStarted = true;
         initChat();
-        sb.from("profiles").select("*").then(function(r){
-          if (!r.error){ (r.data||[]).forEach(function(p){ S.profilesById[p.id] = p; }); }
-          setPendingBadge((r.data || []).filter(function(p){ return !p.active && !p.deleted_at; }).length);
+        /* 021-1a: استخدام التحميل المسبق إن كان لنفس المستخدم، وإلا تحميل عادي */
+        var mp = (S._prefetch && S._prefetch.uid === S.user.id && S._prefetch.mgrProfiles) ? S._prefetch.mgrProfiles : sb.from("profiles").select("*");
+        mp.then(function(r){
+          if (!r.error){ (r.data||[]).forEach(function(p){ S.profilesById[p.id] = p; });
+            setPendingBadge((r.data || []).filter(function(p){ return !p.active && !p.deleted_at; }).length); }
           refreshCountsBadge();
           refreshTransfersBadge();
           // لو محادثة اتفتحت أثناء بدء التشغيل (من إشعار مثلاً) منرجعش للرئيسية ونقفلها
@@ -2937,9 +3045,26 @@
         var t = e.target;
         if (t && t.tagName === "IMG" && t.hasAttribute("data-photo")) viewPhoto(t.getAttribute("data-photo"));
       });
+      /* 021-1a: توقيع وتحميل صورة الإيصال بيحصل بس لما تقرب من الشاشة — قوائم طويلة من غير عشرات الطلبات مرة واحدة */
+      var thumbIO = ("IntersectionObserver" in window) ? new IntersectionObserver(function(entries){
+        entries.forEach(function(en){
+          if (!en.isIntersecting) return;
+          thumbIO.unobserve(en.target);
+          loadThumb(en.target);
+        });
+      }, { rootMargin:"240px 0px" }) : null;
+      function loadThumb(img){
+        if (img.dataset.photoDone) return;
+        img.dataset.photoDone = "1";
+        signedUrl(img.getAttribute("data-photo")).then(function(url){ if (url) img.src = url; });
+      }
       function hydrateThumbs(container){
         container.querySelectorAll("img[data-photo]").forEach(function(img){
-          signedUrl(img.getAttribute("data-photo")).then(function(url){ if (url) img.src = url; });
+          if (img.dataset.photoDone || img.dataset.photoWatched) return;
+          img.loading = "lazy";
+          img.decoding = "async";
+          if (thumbIO){ img.dataset.photoWatched = "1"; thumbIO.observe(img); }
+          else loadThumb(img);
         });
       }
       var obs = new MutationObserver(function(muts){
@@ -3003,7 +3128,9 @@
         if (!sel.options.length) fillWarehouseSelect(sel);
         var whId = sel.value || (S.warehouses[0] && S.warehouses[0].id);
         if (!whId){ $("mItemList").innerHTML = '<div class="empty">لا توجد مخازن</div>'; return; }
-        $("mItemList").innerHTML = '<div class="muted small" style="padding:.5rem 0">جارٍ تحميل كل أصناف المخزن…</div>';
+        /* 021-1a: هياكل تحميل بدل نص التحميل — نفس أبعاد الكروت الحقيقية تقريبًا */
+        $("mItemStats").innerHTML = skeletonStatsHtml();
+        $("mItemList").innerHTML = skeletonCardsHtml(5);
         fetchAllItems([whId], "*").then(function(rows){
           S.mItems = sortItemsBy(rows, "code");
           S.mItemCard = fillCardControls($("mItemCard"), S.mItems, S.mItemCard);
@@ -3011,6 +3138,7 @@
           syncNewItemCard($("mNewCard"), $("mNewCode"), S.mItems);
           renderManagerItems();
         }).catch(function(err){
+          $("mItemStats").innerHTML = failedStatsHtml();
           $("mItemList").innerHTML = '<div class="empty">' + esc(friendlyErr(err)) + '</div>'; S.mItems = [];
         });
       }
@@ -3018,7 +3146,7 @@
       $("mNewCard").addEventListener("change", function(){ applyCardCode($("mNewCard"), $("mNewCode"), S.mItems); });
       $("mItemCard").addEventListener("change", function(){ S.mItemCard = this.value; S.mItemLimit = 60; renderManagerItems(); });
       $("mItemCat").addEventListener("change", function(){ S.mItemCat = this.value; S.mItemLimit = 60; renderManagerItems(); });
-      $("mItemSearch").addEventListener("input", function(){ S.mItemLimit = 60; renderManagerItems(); });
+      $("mItemSearch").addEventListener("input", debounce(function(){ S.mItemLimit = 60; renderManagerItems(); }, 150)); /* 021-1a */
       $("mItemFilters").querySelectorAll("[data-mfilter]").forEach(function(b){
         b.addEventListener("click", function(){ S.mItemFilter = b.getAttribute("data-mfilter"); S.mItemLimit = 60; renderManagerItems(); });
       });
@@ -3254,36 +3382,67 @@
       function loadManagerHome(){
         var fn = firstNameOf(S.profile && S.profile.full_name);
         $("mHomeWelcome").textContent = fn ? ("أهلاً بيك يا " + fn) : "أهلاً بيك";
-        $("mHomeStats").innerHTML = '<div class="muted small" style="grid-column:1/-1; padding:.4rem 0">جارٍ تحميل ملخص المخازن…</div>';
-        var since = new Date(Date.now() - 36 * 3600 * 1000).toISOString();
-        Promise.all([
-          fetchAllItems(S.warehouses.map(function(w){ return w.id; }), "id, warehouse_id, quantity, min_quantity").catch(function(){ return []; }),
-          sb.from("movements").select("id, type, created_at").gte("created_at", since).order("created_at", { ascending:false }).limit(1000),
-          sb.from("profiles").select("id, active, deleted_at"),
-          sb.from("transfer_requests").select("id").eq("status", "pending_manager")
-        ]).then(function(rs){
-          var items = rs[0] || [];
-          var today = cairoTodayStr();
-          var todayMoves = (rs[1].data || []).filter(function(m){ return cairoDayStr(m.created_at) === today; });
-          var tAdds = todayMoves.filter(function(m){ return isRealAdd(m.type); }).length;
-          var tIssues = todayMoves.filter(function(m){ return isRealIssue(m.type); }).length;
-          var tTransfers = todayMoves.filter(function(m){ return isTransfer(m.type); }).length;
+        /* 021-1a: بلاطات هيكلية بنفس شكل النهائية، وكل رقم بيتملى أول ما يوصل بدل انتظار الكل */
+        var gen = (S._mHomeGen = (S._mHomeGen || 0) + 1);
+        $("mHomeStats").innerHTML =
+          '<div class="istat"><b>' + S.warehouses.length + '</b><span>عدد المخازن</span></div>' +
+          '<div class="istat"><b id="mStatTotal" class="skel-num">…</b><span>إجمالي الأصناف</span></div>' +
+          '<div class="istat low"><b id="mStatLow" class="skel-num">…</b><span>أصناف قربت تخلص</span></div>' +
+          '<div class="istat"><b id="mStatToday" class="skel-num">…</b><span id="mStatTodayLbl">حركات النهاردة</span></div>';
+        function fill(id, val){
+          if (gen !== S._mHomeGen) return;
+          var el = document.getElementById(id);
+          if (el){ el.textContent = val; el.classList.remove("skel-num"); }
+        }
+        function appendTile(html){
+          if (gen !== S._mHomeGen) return;
+          var box = $("mHomeStats");
+          if (box) box.insertAdjacentHTML("beforeend", html);
+        }
+        var whIds = S.warehouses.map(function(w){ return w.id; });
+        /* إجمالي الأصناف: عدّ من السيرفر من غير جلب صفوف */
+        countItems(whIds).then(function(n){ fill("mStatTotal", n); })
+          .catch(function(){ fill("mStatTotal", "—"); });
+        /* «قربت تخلص» = الكمية ≤ حد النقص لكل صنف — مقارنة بين عمودين PostgREST ميقدرش يعملها كعدّ،
+           فبنجيب عمودين بس (الكمية وحد النقص) وبصفحات متوازية؛ العدّ الحقيقي من السيرفر محتاج دالة قاعدة بيانات (مراجعة لاحقة) */
+        fetchAllItems(whIds, "quantity, min_quantity").catch(function(){ return null; }).then(function(items){
+          if (items == null){ fill("mStatLow", "—"); return; }
           var low = items.filter(function(it){ return Number(it.quantity) <= Number(it.min_quantity); }).length;
-          var pending = (rs[2].data || []).filter(function(p){ return !p.active && !p.deleted_at; }).length;
-          setPendingBadge(pending);
-          var html =
-            '<div class="istat"><b>' + S.warehouses.length + '</b><span>عدد المخازن</span></div>' +
-            '<div class="istat"><b>' + items.length + '</b><span>إجمالي الأصناف</span></div>' +
-            '<div class="istat low"><b>' + low + '</b><span>أصناف قربت تخلص</span></div>' +
-            '<div class="istat"><b>' + todayMoves.length + '</b><span>حركات النهاردة (' + tAdds + ' إضافة • ' + tIssues + ' صرف' + (tTransfers ? ' • ' + tTransfers + ' تحويل' : '') + ')</span></div>';
-          if (pending > 0) html += '<div class="istat low"><b>' + pending + '</b><span>حسابات منتظرة التفعيل</span></div>';
-          var trPending = (rs[3] && !rs[3].error) ? (rs[3].data || []).length : 0;
-          setTransfersBadge(trPending);
-          if (trPending > 0) html += '<div class="istat low"><b>' + trPending + '</b><span>طلبات تحويل منتظرة موافقتك</span></div>';
-          $("mHomeStats").innerHTML = html;
-        }).catch(function(){
-          $("mHomeStats").innerHTML = '<div class="empty" style="grid-column:1/-1">تعذر تحميل الملخص — ادخل أي قسم من القائمة الجانبية</div>';
+          fill("mStatLow", low);
         });
+        /* حركات النهاردة: نفس استعلام آخر 36 ساعة وفلترة يوم القاهرة زي ما هو — حمولته صغيرة ومحدودة */
+        var since = new Date(Date.now() - 36 * 3600 * 1000).toISOString();
+        sb.from("movements").select("id, type, created_at").gte("created_at", since).order("created_at", { ascending:false }).limit(1000)
+          .then(function(r){
+            if (r.error){ fill("mStatToday", "—"); return; }
+            var today = cairoTodayStr();
+            var todayMoves = (r.data || []).filter(function(m){ return cairoDayStr(m.created_at) === today; });
+            var tAdds = todayMoves.filter(function(m){ return isRealAdd(m.type); }).length;
+            var tIssues = todayMoves.filter(function(m){ return isRealIssue(m.type); }).length;
+            var tTransfers = todayMoves.filter(function(m){ return isTransfer(m.type); }).length;
+            fill("mStatToday", todayMoves.length);
+            if (gen === S._mHomeGen){
+              var lbl = document.getElementById("mStatTodayLbl");
+              if (lbl) lbl.textContent = "حركات النهاردة (" + tAdds + " إضافة • " + tIssues + " صرف" + (tTransfers ? " • " + tTransfers + " تحويل" : "") + ")";
+            }
+          }).catch(function(){ fill("mStatToday", "—"); });
+        /* حسابات منتظرة التفعيل: عدّ من السيرفر بنفس شرط العرض (غير مفعّل وغير محذوف) */
+        sb.from("profiles").select("id", { count:"exact", head:true }).or("active.is.null,active.eq.false").is("deleted_at", null)
+          .then(function(r){
+            if (gen !== S._mHomeGen) return;
+            if (r.error || r.count == null) return; /* 021-1a-fix: الفشل ما يخفيش الشارة ولا يدّعي صفر */
+            setPendingBadge(r.count);
+            if (r.count > 0) appendTile('<div class="istat low"><b>' + r.count + '</b><span>حسابات منتظرة التفعيل</span></div>');
+          }).catch(function(){ /* الشارة تفضل زي ما هي عند الفشل */ });
+        /* طلبات التحويل المنتظرة: عدّ من السيرفر */
+        sb.from("transfer_requests").select("id", { count:"exact", head:true }).eq("status", "pending_manager")
+          .then(function(r){
+            if (gen !== S._mHomeGen) return;
+            if (r.error || r.count == null) return; /* 021-1a-fix: الفشل ما يخفيش شارة التحويلات */
+            var trPending = r.count;
+            setTransfersBadge(trPending);
+            if (trPending > 0) appendTile('<div class="istat low"><b>' + trPending + '</b><span>طلبات تحويل منتظرة موافقتك</span></div>');
+          }).catch(function(){ /* الشارة تفضل زي ما هي عند الفشل */ });
       }
 
       /* ----- manager: صفحة الحركات — كل الحركات بتاريخها وصنفها وكودها وعددها وسعرها والجهة المصروف لها ----- */
@@ -3293,20 +3452,45 @@
         try { return d.toLocaleDateString("en-CA", { timeZone:"Africa/Cairo" }); } catch(e){ return d.toISOString().slice(0,10); }
       }
       function fetchMovesPaged(warehouseIds){
-        var PAGE = 1000, all = [];
-        function page(from){
+        var PAGE = 1000, CAP = 5000;
+        function baseQ(){
           var q = sb.from("movements").select(MOVEMENT_COLS);
           if (warehouseIds && warehouseIds.length === 1) q = q.eq("warehouse_id", warehouseIds[0]);
           else if (warehouseIds && warehouseIds.length > 1) q = q.in("warehouse_id", warehouseIds);
-          return q.order("created_at", { ascending:false }).order("id").range(from, from + PAGE - 1).then(function(r){
+          return q;
+        }
+        function page(from){
+          return baseQ().order("created_at", { ascending:false }).order("id").range(from, from + PAGE - 1).then(function(r){
             if (r.error) throw r.error;
-            var rows = r.data || [];
-            all = all.concat(rows);
-            if (rows.length === PAGE && all.length < 5000) return page(from + PAGE);
-            return all;
+            return r.data || [];
           });
         }
-        return page(0);
+        function sequential(){
+          var all = [];
+          function step(from){
+            return page(from).then(function(rows){
+              all = all.concat(rows);
+              if (rows.length === PAGE && all.length < CAP) return step(from + PAGE);
+              return dedupeById(all);
+            });
+          }
+          return step(0);
+        }
+        /* 021-1a: أول صفحة والعدّ بالتوازي، وباقي الصفحات بالتوازي (نفس حد الـ5000 ونفس الترتيب) */
+        var cq = sb.from("movements").select("id", { count:"exact", head:true });
+        if (warehouseIds && warehouseIds.length === 1) cq = cq.eq("warehouse_id", warehouseIds[0]);
+        else if (warehouseIds && warehouseIds.length > 1) cq = cq.in("warehouse_id", warehouseIds);
+        return Promise.all([page(0), cq]).then(function(rs){
+          var first = rs[0], cr = rs[1];
+          if (first.length < PAGE) return dedupeById(first);
+          if (cr.error || cr.count == null) return sequential();
+          var pages = Math.min(Math.ceil(cr.count / PAGE), CAP / PAGE);
+          var jobs = [];
+          for (var i = 1; i < pages; i++) jobs.push(page(i * PAGE));
+          return Promise.all(jobs).then(function(parts){
+            return dedupeById(first.concat(parts.reduce(function(a, b){ return a.concat(b); }, [])));
+          });
+        }).catch(function(){ return sequential(); });
       }
       function fetchPurchasePriceMap(){
         var PAGE = 1000, all = [];
@@ -3449,7 +3633,7 @@
       $("mmWh").addEventListener("change", loadManagerMoves);
       $("mmFrom").addEventListener("change", function(){ S.mmLimit = 60; renderManagerMoves(); });
       $("mmTo").addEventListener("change", function(){ S.mmLimit = 60; renderManagerMoves(); });
-      $("mmSearch").addEventListener("input", function(){ S.mmLimit = 60; renderManagerMoves(); });
+      $("mmSearch").addEventListener("input", debounce(function(){ S.mmLimit = 60; renderManagerMoves(); }, 150)); /* 021-1a */
       $("mmTypeSeg").querySelectorAll("[data-mmtype]").forEach(function(b){
         b.addEventListener("click", function(){
           S.mmType = b.getAttribute("data-mmtype");
@@ -3816,10 +4000,16 @@
       function startKeeper(){
         showScreen("scr-keeper");
         initChat();
-        Promise.all([
-          sb.from("keeper_warehouses").select("warehouse_id").eq("keeper_id", S.user.id),
-          sb.from("keeper_permissions").select("permission, allowed").eq("keeper_id", S.user.id)
-        ]).then(function(rs){
+        /* 021-1a: استخدام التحميل المسبق إن كان لنفس المستخدم، وإلا تحميل عادي */
+        function fetchKeeperData(){
+          return Promise.all([
+            sb.from("keeper_warehouses").select("warehouse_id").eq("keeper_id", S.user.id),
+            sb.from("keeper_permissions").select("permission, allowed").eq("keeper_id", S.user.id)
+          ]);
+        }
+        var kp = (S._prefetch && S._prefetch.uid === S.user.id && S._prefetch.keeper) ? S._prefetch.keeper : fetchKeeperData();
+        kp.catch(function(){ S._prefetch = null; return fetchKeeperData(); }) /* 021-1a-fix: رفض التحميل المسبق ما يقفلش شاشة الأمين */
+        .then(function(rs){
           S.appStarted = true;
           S.myWarehouseIds = (rs[0].data || []).map(function(r){ return r.warehouse_id; });
           S.perms = {};
@@ -3854,6 +4044,8 @@
           }
           // لو محادثة اتفتحت أثناء بدء التشغيل (من إشعار مثلاً) منرجعش للرئيسية ونقفلها
           if (!S.chatConv) keeperNav("home");
+        }).catch(function(){
+          toast("تعذر تحميل بياناتك — تحقق من اتصال الإنترنت وحاول تاني", "err");
         });
       }
       $("kWhPicker").addEventListener("change", function(){
@@ -3873,24 +4065,30 @@
         $("kHomeRole").textContent = "أمين مخزن" + (mine.length ? " — " + mine.map(function(w){ return w.name; }).join(" • ") : "");
         $("kHomeStats").innerHTML =
           '<div class="istat"><b>' + mine.length + '</b><span>مخازني المخصصة</span></div>' +
-          '<div class="istat"><b id="homeKToday">…</b><span>حركاتي النهاردة</span></div>' +
+          '<div class="istat"><b id="homeKToday" class="skel-num">…</b><span>حركاتي النهاردة</span></div>' +
           '<div class="istat"><b id="homeKUnread">' + chatUnreadTotal() + '</b><span>رسايل شات غير مقروءة</span></div>';
         var since = new Date(Date.now() - 36 * 3600 * 1000).toISOString();
         sb.from("movements").select("id, type, created_at").eq("created_by", S.user.id).gte("created_at", since)
           .order("created_at", { ascending:false }).limit(500).then(function(r){
+            var el0 = document.getElementById("homeKToday");
+            if (r.error){ if (el0){ el0.textContent = "—"; el0.classList.remove("skel-num"); } return; }
             var today = cairoTodayStr();
             var rows = (r.data || []).filter(function(m){ return cairoDayStr(m.created_at) === today; });
             var adds = rows.filter(function(m){ return isAdd(m.type); }).length;
             var el = document.getElementById("homeKToday");
             if (el){
               el.textContent = rows.length;
+              el.classList.remove("skel-num"); /* 021-1a: الرقم وصل، الهيكل يتشال */
               el.parentElement.querySelector("span").textContent = "حركاتي النهاردة (" + adds + " إضافة • " + (rows.length - adds) + " صرف)";
             }
+          }).catch(function(){
+            var el = document.getElementById("homeKToday");
+            if (el){ el.textContent = "—"; el.classList.remove("skel-num"); }
           });
-        // طلبات تحويل وافق عليها المدير وبانتظار تأكيدي كمخزن مصدر
-        sb.from("transfer_requests").select("id").eq("status", "pending_source").in("from_warehouse_id", S.myWarehouseIds).then(function(r){
+        // طلبات تحويل وافق عليها المدير وبانتظار تأكيدي كمخزن مصدر — 021-1a: عدّ من السيرفر بدل جلب الصفوف
+        sb.from("transfer_requests").select("id", { count:"exact", head:true }).eq("status", "pending_source").in("from_warehouse_id", S.myWarehouseIds).then(function(r){
           if (r.error) return;
-          var n = (r.data || []).length;
+          var n = r.count || 0;
           setTrBadgeK(n);
           if (n > 0){
             var stats = document.getElementById("kHomeStats");
@@ -3911,7 +4109,9 @@
         if (!S.curWh) return;
         S.kItemLimit = 60;
         $("kAddItemCard").style.display = S.perms.add_items ? "" : "none";
-        $("kItemList").innerHTML = '<div class="muted small" style="padding:.5rem 0">جارٍ تحميل كل أصناف المخزن…</div>';
+        /* 021-1a: هياكل تحميل بدل نص التحميل */
+        $("kItemStats").innerHTML = skeletonStatsHtml();
+        $("kItemList").innerHTML = skeletonCardsHtml(5);
         fetchAllItems([S.curWh], "*").then(function(rows){
           S.keeperItems = sortItemsBy(rows, "code");
           S.kItemCard = fillCardControls($("kItemCard"), S.keeperItems, S.kItemCard);
@@ -3919,6 +4119,7 @@
           syncNewItemCard($("kNewCard"), $("kNewCode"), S.keeperItems);
           renderKeeperItems();
         }).catch(function(err){
+          $("kItemStats").innerHTML = failedStatsHtml();
           $("kItemList").innerHTML = '<div class="empty">' + esc(friendlyErr(err)) + '</div>'; S.keeperItems = [];
         });
       }
@@ -3935,7 +4136,7 @@
           $("kItemMoreTxt").textContent = "باقي " + (view.total - view.shown) + " صنف — دوس «عرض المزيد» أو ابحث بكود الصنف للوصول السريع";
         } else moreWrap.style.display = "none";
       }
-      $("kSearch").addEventListener("input", function(){ S.kItemLimit = 60; renderKeeperItems(); });
+      $("kSearch").addEventListener("input", debounce(function(){ S.kItemLimit = 60; renderKeeperItems(); }, 150)); /* 021-1a */
       $("kItemCard").addEventListener("change", function(){ S.kItemCard = this.value; S.kItemLimit = 60; renderKeeperItems(); });
       $("kItemCat").addEventListener("change", function(){ S.kItemCat = this.value; S.kItemLimit = 60; renderKeeperItems(); });
       $("kItemFilters").querySelectorAll("[data-kfilter]").forEach(function(b){
@@ -4053,7 +4254,7 @@
         applyCardCode(cardSel, $("mvNewCode"), S.keeperItems);
       }
       $("mvCardFilter").addEventListener("change", function(){ S.mvCardFilter = this.value; renderMoveItemOptions(); });
-      $("mvItemSearch").addEventListener("input", renderMoveItemOptions);
+      $("mvItemSearch").addEventListener("input", debounce(renderMoveItemOptions, 150)); /* 021-1a */
       $("mvItem").addEventListener("change", function(){
         var showNew = this.value === "__new__";
         $("mvNewItemFields").style.display = showNew ? "" : "none";
@@ -4888,7 +5089,7 @@
         hydrateThumbs($("mPermitList"));
       }
       $("mpMgrWh").addEventListener("change", loadManagerPermits);
-      $("mPermitSearch").addEventListener("input", renderManagerPermitList);
+      $("mPermitSearch").addEventListener("input", debounce(renderManagerPermitList, 150)); /* 021-1a */
       /* فلتر الفترة (تصدير + تقرير ورش) حسب تاريخ إذن الصرف */
       function mgrPermitsInPeriod(){
         var data = S.mPermitData;
@@ -5097,7 +5298,7 @@
         };
         renderPermitsInto($("kPermitList"), filtered, "لا توجد أذون مطابقة لرقم «" + q + "» — جرّب رقم إذن صرف أو إذن إضافة تاني");
       }
-      $("kPermitSearch").addEventListener("input", renderKeeperPermitList);
+      $("kPermitSearch").addEventListener("input", debounce(renderKeeperPermitList, 150)); /* 021-1a */
 
       function permitErrText(err){
         var m = (err && err.message) ? err.message : String(err || "");
@@ -5327,7 +5528,7 @@
           });
         });
       }
-      $("wpSearch").addEventListener("input", renderWorkshopPrices);
+      $("wpSearch").addEventListener("input", debounce(renderWorkshopPrices, 150)); /* 021-1a */
       function resetWpForm(){
         $("wpForm").reset(); $("wpEditId").value = "";
         $("wpFormTitle").textContent = "إضافة سعر ورشة";
@@ -5402,7 +5603,7 @@
           });
         });
       }
-      $("ppSearch").addEventListener("input", renderPurchasePrices);
+      $("ppSearch").addEventListener("input", debounce(renderPurchasePrices, 150)); /* 021-1a */
       function resetPpForm(){
         $("ppForm").reset(); $("ppEditId").value = ""; $("ppUnit").value = "قطعة";
         $("ppFormTitle").textContent = "إضافة سعر شراء";
@@ -6277,7 +6478,7 @@
           : '<div class="btnrow" style="margin-top:.8rem"><button class="btn ghost" type="button" id="countClose">إغلاق</button></div>') +
           '</div>';
         box.innerHTML = head;
-        $("countSearch").addEventListener("input", function(){ ed.q = this.value; ed.limit = 80; renderCountRows(); });
+        $("countSearch").addEventListener("input", debounce(function(){ ed.q = this.value; ed.limit = 80; renderCountRows(); }, 150)); /* 021-1a */
         $("countDiffsOnly").addEventListener("change", function(){ ed.diffsOnly = this.checked; ed.limit = 80; renderCountRows(); });
         var more = $("countMore");
         if (more) more.addEventListener("click", function(){ ed.limit += 80; renderCountRows(); });
@@ -6874,7 +7075,7 @@
       });
 
       sb.auth.onAuthStateChange(function(event){
-        if (event === "SIGNED_OUT"){ S.user = null; S.profile = null; showScreen("scr-auth"); }
+        if (event === "SIGNED_OUT"){ S.user = null; S.profile = null; S._prefetch = null; showScreen("scr-auth"); }
       });
 
       boot();
